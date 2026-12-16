@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/smart-scan.png" width="820" alt="Smart Scan">
+  <img src="docs/social-preview.png" width="860" alt="Sweep: a cleaner, faster Mac. Free and open source.">
 </p>
 
 ## Why

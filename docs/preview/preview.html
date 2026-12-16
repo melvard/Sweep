@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1280px; height: 640px; overflow: hidden; }
+  body {
+    font-family: -apple-system, "SF Pro Display", system-ui, sans-serif;
+    background:
+      radial-gradient(900px 600px at 85% 30%, rgba(107,115,255,.55), transparent 60%),
+      radial-gradient(700px 500px at 60% 110%, rgba(41,184,158,.45), transparent 60%),
+      radial-gradient(600px 400px at 0% 0%, rgba(160,90,255,.25), transparent 60%),
+      #0b0d1c;
+    color: #fff; position: relative;
+  }
+  .grain { position: absolute; inset: 0; opacity: .06;
+    background-image: radial-gradient(#fff 1px, transparent 1px); background-size: 3px 3px; }
+  .left { position: absolute; left: 72px; top: 0; bottom: 0; width: 470px;
+    display: flex; flex-direction: column; justify-content: center; }
+  .brand { display: flex; align-items: center; gap: 18px; margin-bottom: 30px; }
+  .brand img { width: 84px; height: 84px; filter: drop-shadow(0 10px 24px rgba(107,115,255,.55)); }
+  .brand span { font-size: 54px; font-weight: 800; letter-spacing: -1.5px; }
+  h1 { font-size: 46px; line-height: 1.08; font-weight: 800; letter-spacing: -1.4px; }
+  h1 em { font-style: normal;
+    background: linear-gradient(90deg, #8f96ff, #4fe0c4); -webkit-background-clip: text; color: transparent; }
+  p { margin-top: 18px; font-size: 20px; line-height: 1.45; color: rgba(255,255,255,.72); }
+  .chips { margin-top: 28px; display: flex; flex-wrap: wrap; gap: 10px; }
+  .chip { font-size: 15px; font-weight: 600; padding: 8px 14px; border-radius: 999px;
+    background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.16); }
+  .chip b { color: #4fe0c4; }
+  .stage { position: absolute; left: 600px; top: 0; right: 0; bottom: 0; }
+  .win { position: absolute; width: 760px; left: 0; top: 118px; border-radius: 14px;
+    box-shadow: 0 40px 90px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.1); }
+  .win.back { width: 700px; left: 90px; top: 46px; opacity: .45; }
+  .menu { position: absolute; width: 262px; left: 392px; top: 262px;
+    filter: drop-shadow(0 30px 50px rgba(0,0,0,.6)); }
+  .badge { position: absolute; left: 72px; bottom: 34px; font-size: 14px; font-weight: 600;
+    color: rgba(255,255,255,.55); letter-spacing: .3px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; }
+</style></head>
+<body>
+  <div class="grain"></div>
+  <div class="left">
+    <div class="brand"><img src="../icon.png"><span>Sweep</span></div>
+    <h1>A cleaner, faster Mac.<br><em>Free and open source.</em></h1>
+    <p>Find the junk, see what slows your Mac down, and fix it in one click. Nothing is removed without your OK.</p>
+    <div class="chips">
+      <div class="chip"><span class="dot" style="background:#4fe0c4"></span>Cleanup</div>
+      <div class="chip"><span class="dot" style="background:#ffa94d"></span>Space Map</div>
+      <div class="chip"><span class="dot" style="background:#ff7a90"></span>Memory doctor</div>
+      <div class="chip"><span class="dot" style="background:#ffd43b"></span>Runaway guard</div>
+      <div class="chip"><span class="dot" style="background:#8f96ff"></span>Put back</div>
+      <div class="chip"><b>No tracking</b></div>
+    </div>
+  </div>
+  <div class="stage">
+    <img class="win back" src="../space-map.png">
+    <img class="win" src="../speed.png">
+    <img class="menu" src="../menu-bar.png">
+  </div>
+  <div class="badge">macOS 14+ · Apple Silicon · github.com/melvard/Sweep</div>
+</body></html>
