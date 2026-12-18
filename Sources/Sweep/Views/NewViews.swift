@@ -194,8 +194,12 @@ struct DuplicatesView: View {
 struct HistoryView: View {
     @EnvironmentObject var s: AppState
     @State private var tab = 0
-    @State private var days = 7
-    @State private var growth: (from: Date, to: Date, rows: [GrowthRow])?
+    @AppStorage("historyDays") private var days = 7
+    @AppStorage("historyScope") private var scopePath = ""     // "" = whole Mac
+    @State private var scopes: [GrowthScope] = []
+    @State private var growth: Growth.Result?
+    private let dayChoices = [1, 2, 3, 4, 5, 6, 7, 10, 15, 30]
+    private var scope: String? { scopePath.isEmpty ? nil : scopePath }
     @State private var open: Set<Double> = []
     @State private var message: String?
 
@@ -206,41 +210,107 @@ struct HistoryView: View {
                 .pickerStyle(.segmented).labelsHidden().frame(width: 260).padding(.bottom, 12)
             if tab == 0 { grew } else { cleanLog }
         }
-        .onAppear { growth = Growth.deltas(days: days); s.log = CleanLog.load() }
+        .onAppear { scopes = Growth.scopes(); refresh(); s.log = CleanLog.load() }
+    }
+
+    func refresh() {
+        if let sc = scope, !scopes.contains(where: { $0.path == sc }) { scopePath = "" }
+        growth = Growth.deltas(days: days, scope: scope)
+    }
+
+    func addFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
+        panel.directoryURL = URL(fileURLWithPath: home)
+        panel.prompt = "Watch Folder"
+        panel.message = "Sweep will measure what's inside this folder every day."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Growth.addFolder(url.path)
+        scopes = Growth.scopes()
+        scopePath = url.path
+        Task { await s.takeSnapshot(); refresh() }
+    }
+
+    var controls: some View {
+        HStack(spacing: 10) {
+            Menu {
+                ForEach(scopes) { sc in
+                    Button { scopePath = sc.path ?? ""; refresh() } label: {
+                        if sc.path == scope { Label(sc.title, systemImage: "checkmark") } else { Text(sc.title) }
+                    }
+                    if sc.path == nil { Divider() }
+                }
+                Divider()
+                Button("Add Folder…") { addFolder() }
+            } label: {
+                Label(scopes.first { $0.path == scope }?.title ?? "Whole Mac", systemImage: scope == nil ? "desktopcomputer" : "folder")
+            }
+            .fixedSize()
+
+            if let sc = scopes.first(where: { $0.path == scope && $0.custom }) {
+                Button { Growth.removeFolder(sc.path!); scopes = Growth.scopes(); scopePath = ""; refresh() } label: {
+                    Image(systemName: "minus.circle")
+                }.buttonStyle(.borderless).help("Stop watching this folder")
+            }
+
+            Picker("Compared with", selection: $days) {
+                ForEach(dayChoices, id: \.self) { d in Text(d == 1 ? "1 day ago" : "\(d) days ago").tag(d) }
+            }
+            .fixedSize()
+            .onChange(of: days) { _, _ in refresh() }
+
+            Spacer()
+            if s.snapshotting { ProgressView().controlSize(.small); Text("Measuring…").foregroundStyle(.secondary) }
+            Button("Measure Now") { Task { await s.takeSnapshot(); refresh() } }.disabled(s.snapshotting)
+        }
     }
 
     var grew: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Picker("Compare with", selection: $days) {
-                        Text("1 day ago").tag(1); Text("1 week ago").tag(7); Text("1 month ago").tag(30)
-                    }.frame(width: 240).onChange(of: days) { _, d in growth = Growth.deltas(days: d) }
-                    Spacer()
-                    if s.snapshotting { ProgressView().controlSize(.small); Text("Measuring…").foregroundStyle(Theme.dim) }
-                    Button("Measure now") { Task { await s.takeSnapshot(); growth = Growth.deltas(days: days) } }.disabled(s.snapshotting)
-                }
+                controls
                 if let g = growth {
                     let up = g.rows.filter { $0.delta > 0 }.reduce(0) { $0 + $1.delta }
                     let down = g.rows.filter { $0.delta < 0 }.reduce(0) { $0 - $1.delta }
-                    Text("Since \(g.from.formatted(date: .abbreviated, time: .shortened)): +\(fmt(up)) grew, −\(fmt(down)) shrank")
-                        .font(.headline).padding(.vertical, 6)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Since \(g.from.formatted(date: .abbreviated, time: .shortened))").font(.headline)
+                        Text("+\(fmt(up)) grew").font(.headline).foregroundStyle(.orange)
+                        Text("−\(fmt(down)) shrank").font(.headline).foregroundStyle(.green)
+                    }.padding(.top, 8)
+                    if g.short {
+                        Label("Sweep has only measured \(scope == nil ? "your Mac" : "this folder") since \(g.from.formatted(date: .abbreviated, time: .omitted)), so this compares with that.",
+                              systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if g.rows.isEmpty {
+                        Text("Nothing changed by more than \(scope == nil ? "20" : "5") MB.").foregroundStyle(.secondary).padding(.vertical, 8)
+                    }
                     let maxD = Double(g.rows.map { abs($0.delta) }.max() ?? 1)
                     ForEach(g.rows) { r in
                         HStack(spacing: 12) {
-                            Text(friendly(r.path)).lineLimit(1).frame(width: 300, alignment: .leading)
+                            Text(scope == nil ? friendly(r.path) : (r.path as NSString).lastPathComponent)
+                                .lineLimit(1).truncationMode(.middle).frame(width: 300, alignment: .leading)
                             SizeBar(fraction: Double(abs(r.delta)) / maxD, color: r.delta > 0 ? .orange : .green)
                             Text((r.delta > 0 ? "+" : "−") + fmt(abs(r.delta))).monospacedDigit()
                                 .foregroundStyle(r.delta > 0 ? .orange : .green).frame(width: 90, alignment: .trailing)
-                            Text("now \(fmt(r.now))").font(.caption).foregroundStyle(Theme.dim).frame(width: 90, alignment: .trailing)
-                            Button { reveal(r.path) } label: { Image(systemName: "magnifyingglass") }.buttonStyle(.plain).foregroundStyle(Theme.dim)
+                            Text("now \(fmt(r.now))").font(.caption).foregroundStyle(.secondary).frame(width: 90, alignment: .trailing)
+                            if scope == nil && Growth.folders.contains(r.path) {
+                                Button { scopePath = r.path; refresh() } label: { Image(systemName: "chevron.right.circle") }
+                                    .buttonStyle(.plain).foregroundStyle(.secondary).help("See what grew inside")
+                            }
+                            Button { reveal(r.path) } label: { Image(systemName: "magnifyingglass") }.buttonStyle(.plain).foregroundStyle(.secondary)
                         }
-                        .padding(.vertical, 6).padding(.horizontal, 10).background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
+                        .padding(.vertical, 6).padding(.horizontal, 10)
+                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 2) { if Growth.folders.contains(r.path) { scopePath = r.path; refresh() } }
+                        .help(Growth.folders.contains(r.path) ? "Double-click to see what grew inside" : r.path.replacingOccurrences(of: home, with: "~"))
                     }
                 } else {
                     Card {
-                        Text("Sweep measures your main folders once a day. After the second measurement you'll see here what grew — for example which cache or download filled the disk this week.")
-                            .foregroundStyle(Theme.dim)
+                        Text(scope == nil
+                             ? "Sweep measures your main folders once a day. After the second measurement you'll see here what grew — for example which cache or download filled the disk this week."
+                             : "This folder has been measured fewer than two times. Click Measure Now today and again later, or wait for the daily measurement, to see what grew inside it.")
+                            .foregroundStyle(.secondary)
                     }
                 }
             }.padding(.horizontal, 28).padding(.bottom, 20)

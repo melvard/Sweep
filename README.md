@@ -37,7 +37,7 @@ put back anything it moved to the Trash.
 | **Speed** | CPU, memory, swap and disk at a glance, 1-hour graphs, the busiest processes, battery health and temperature, and the apps using the most energy. |
 | **Memory doctor** | Per-app memory with helper processes added up, browser tab counts, one-click Quit, and a tip to restart after long uptime. |
 | **Runaway guard** | Notices background services stuck at high CPU (Siri, Shortcuts, Spotlight helpers…) and restarts them, or notifies you first. |
-| **History** | "What grew" over 1 day, 1 week or 1 month, and a log of every clean with **Put back**. |
+| **History** | "What grew" over the last 1–30 days, for the whole Mac or one folder (Library caches, Downloads, Documents, Projects… or any folder you add), and a log of every clean with **Put back**. |
 | **Menu bar** | The icon turns green, yellow or red by health. The panel shows live gauges, the busiest processes and quick actions. |
 | **Automatic** | Optional weekly clean and low-disk clean of the safe set only: browser caches, update downloads, package-manager caches, Xcode build data. |
 

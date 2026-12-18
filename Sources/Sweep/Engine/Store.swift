@@ -79,18 +79,49 @@ struct GrowthRow: Identifiable {
     var delta: Int64 { now - before }
 }
 
+/// A part of the disk the History screen can be limited to.
+struct GrowthScope: Hashable, Identifiable {
+    var id: String { path ?? "" }
+    let title: String
+    let path: String?          // nil = the whole Mac
+    var custom = false
+}
+
 enum Growth {
     static let file = supportDir + "/growth.json"
     private static let lock = NSLock()
+    private static let libraryGroups = ["Caches", "Application Support", "Containers", "Group Containers", "Developer"]
+    static let defaultFolders = ["~/Downloads", "~/Desktop", "~/Documents", "~/Movies", "~/Pictures", "~/Projects"]
 
-    /// Folders measured every day: each cache, developer folder and app-support folder, plus the big user folders.
+    /// Folders whose sub-folders are measured one by one, so the History screen can show what grew inside them.
+    static var folders: [String] {
+        get { (UserDefaults.standard.stringArray(forKey: "growthFolders") ?? defaultFolders).map(expand).filter(exists) }
+        set { UserDefaults.standard.set(newValue.map { $0.replacingOccurrences(of: home, with: "~") }, forKey: "growthFolders") }
+    }
+
+    static func addFolder(_ path: String) {
+        var f = folders
+        if !f.contains(path) { f.append(path); folders = f }
+    }
+
+    static func removeFolder(_ path: String) { folders = folders.filter { $0 != path } }
+
+    /// The choices for the folder picker: the whole Mac, the Library groups, then the watched folders.
+    static func scopes() -> [GrowthScope] {
+        var out = [GrowthScope(title: "Whole Mac", path: nil)]
+        out += libraryGroups.map { GrowthScope(title: "Library › \($0)", path: home + "/Library/" + $0) }.filter { exists($0.path!) }
+        let defaults = Set(defaultFolders.map(expand))
+        out += folders.map { GrowthScope(title: $0.replacingOccurrences(of: home, with: "~"), path: $0, custom: !defaults.contains($0)) }
+        return out
+    }
+
+    /// Folders measured every day: each cache, developer folder and app-support folder, the big user folders,
+    /// and the sub-folders of every watched folder.
     static func tracked() -> [String] {
-        var t = children(home + "/Library/Caches") + children(home + "/Library/Developer")
-            + children(home + "/Library/Application Support") + children(home + "/Library/Containers")
-            + children(home + "/Library/Group Containers")
-        t += ["~/Downloads", "~/Desktop", "~/Documents", "~/Movies", "~/Pictures", "~/Projects", "~/.npm", "~/.cache",
-              "~/.vscode/extensions", "~/.Trash", "/Applications"].map(expand)
-        return t.filter(exists)
+        var t = libraryGroups.flatMap { children(home + "/Library/" + $0) }
+        t += ["~/.npm", "~/.cache", "~/.vscode/extensions", "~/.Trash", "/Applications"].map(expand)
+        for f in folders { t.append(f); t += children(f) }
+        return Array(Set(t)).filter(exists)
     }
 
     static func load() -> [GrowthSnap] { readJSON(file, [GrowthSnap].self) ?? [] }
@@ -99,31 +130,48 @@ enum Growth {
     @discardableResult
     static func record() -> GrowthSnap {
         var sizes: [String: Int64] = [:]
-        for p in tracked() {
-            let s = diskSize(p)
-            if s >= 10_000_000 { sizes[p] = s }
+        let paths = tracked()
+        let q = DispatchQueue(label: "growth")
+        DispatchQueue.concurrentPerform(iterations: paths.count) { i in
+            let s = diskSize(paths[i])
+            if s >= 10_000_000 { q.sync { sizes[paths[i]] = s } }
         }
         let snap = GrowthSnap(date: Date(), sizes: sizes)
         lock.lock(); defer { lock.unlock() }
         var all = load()
         all.append(snap)
-        writeJSON(Array(all.suffix(90)), file)
+        writeJSON(Array(all.suffix(120)), file)
         return snap
     }
 
-    /// Change between the latest snapshot and the one about `days` days earlier.
-    static func deltas(days: Int) -> (from: Date, to: Date, rows: [GrowthRow])? {
-        let all = load()
+    struct Result {
+        let from: Date, to: Date, rows: [GrowthRow]
+        let wanted: Date          // the date that was asked for
+        var short: Bool { from.timeIntervalSince(wanted) > 12 * 3600 }   // not enough history yet
+    }
+
+    /// Change between the latest snapshot and the one about `days` days earlier, limited to `scope`.
+    /// Whole Mac: one row per tracked folder (watched folders as a whole). A folder: one row per sub-folder.
+    static func deltas(days: Int, scope: String? = nil) -> Result? {
+        var all = load()
+        if let scope {   // only measurements taken while this folder was watched
+            all = all.filter { $0.sizes.keys.contains { $0.hasPrefix(scope + "/") } }
+        }
         guard all.count >= 2, let latest = all.last else { return nil }
         let target = latest.date.addingTimeInterval(-Double(days) * 86400)
-        let base = all.dropLast().first(where: { $0.date >= target }) ?? all[all.count - 2]
+        let base = all.dropLast().last(where: { $0.date <= target.addingTimeInterval(6 * 3600) }) ?? all.first!
+        let watched = Set(folders)
+        let parent = { (p: String) in (p as NSString).deletingLastPathComponent }
         var rows: [GrowthRow] = []
         for p in Set(latest.sizes.keys).union(base.sizes.keys) {
+            if let scope { guard parent(p) == scope else { continue } }
+            else if watched.contains(parent(p)) { continue }           // counted in the folder itself
             let a = base.sizes[p] ?? 0, b = latest.sizes[p] ?? 0
-            if abs(b - a) >= 20_000_000 { rows.append(GrowthRow(path: p, before: a, now: b)) }
+            if abs(b - a) >= (scope == nil ? 20_000_000 : 5_000_000) { rows.append(GrowthRow(path: p, before: a, now: b)) }
         }
-        return (base.date, latest.date, rows.sorted { $0.delta > $1.delta })
+        return Result(from: base.date, to: latest.date, rows: rows.sorted { $0.delta > $1.delta }, wanted: target)
     }
+
 }
 
 /// Readable name for a path: "~/Library/Caches/BraveSoftware" → "BraveSoftware (Caches)".
